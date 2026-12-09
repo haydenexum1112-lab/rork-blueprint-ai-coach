@@ -1,5 +1,6 @@
 import Foundation
 import StoreKit
+import UIKit
 
 /// Product identifiers for PhyziqAi's three subscription tiers (monthly + annual).
 /// These must match exactly the product IDs configured in App Store Connect.
@@ -76,6 +77,8 @@ final class StoreManager {
 
     init() {
         transactionListener = Task { [weak self] in
+            // Picks up transactions from offer-code redemption, renewals, and
+            // purchases made on other devices the moment they arrive.
             for await result in Transaction.updates {
                 guard let self else { return }
                 if case .verified(let transaction) = result {
@@ -260,6 +263,43 @@ final class StoreManager {
         } catch {
             print("[StoreManager] Purchase error: \(error.localizedDescription)")
             errorMessage = "Purchase failed: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    // MARK: - Offer Code Redemption
+
+    /// True while Apple's native offer-code redemption sheet is presented.
+    var isRedeemingOffer = false
+
+    /// Presents Apple's native offer-code redemption sheet (StoreKit 2) so the
+    /// user can enter a promotional subscription code created in App Store Connect.
+    /// Returns true when redemption produced active entitlements.
+    @MainActor
+    func redeemOfferCode() async -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
+            errorMessage = "Couldn't open the code redemption sheet. Please try again."
+            return false
+        }
+
+        isRedeemingOffer = true
+        defer { isRedeemingOffer = false }
+
+        do {
+            try await AppStore.presentOfferCodeRedeemSheet(in: scene)
+            // A redeemed code creates a transaction; re-derive entitlements from it.
+            await updateEntitlements()
+            await refreshIntroOfferEligibility()
+            if !activeEntitlements.isEmpty {
+                print("[StoreManager] Offer code redeemed — entitlements: \(activeEntitlements)")
+                return true
+            }
+            // Sheet dismissed without a valid code — not an error.
+            return false
+        } catch {
+            print("[StoreManager] Offer code redemption error: \(error.localizedDescription)")
+            errorMessage = "Code redemption failed: \(error.localizedDescription)"
             return false
         }
     }

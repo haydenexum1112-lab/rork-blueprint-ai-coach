@@ -158,6 +158,33 @@ struct PaywallView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .disabled(store.isPurchasing)
 
+                    Button {
+                        Task {
+                            Haptics.impact(.light)
+                            let success = await store.redeemOfferCode()
+                            if success {
+                                Haptics.success()
+                                appState.syncFromStoreKit(store)
+                                dismiss()
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if store.isRedeemingOffer {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .tint(Theme.textSecondary)
+                            } else {
+                                Image(systemName: "tag")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            Text("Have a promo code?")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundStyle(Theme.textSecondary)
+                    }
+                    .disabled(store.isPurchasing || store.isRedeemingOffer)
+
                     if let disclosure = disclosureText {
                         Text(disclosure)
                             .font(.system(size: 11))
