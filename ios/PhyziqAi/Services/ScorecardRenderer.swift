@@ -188,6 +188,13 @@ enum ScorecardRenderer {
     }
 
     private static func drawRegions(_ cg: CGContext, regions: [(name: String, value: Int)], hidden: Bool) {
+        // Free users share without any muscle ratings: skip the heading entirely
+        // and fill the space with a locked teaser so the card stays balanced.
+        if regions.isEmpty {
+            drawLockedRatingsPanel(cg)
+            return
+        }
+
         drawText(
             hidden ? "MUSCLE RATINGS" : "TOP MUSCLE RATINGS",
             font: heavyFont(30),
@@ -241,6 +248,52 @@ enum ScorecardRenderer {
 
             y += 130
         }
+    }
+
+    /// Locked-teaser panel shown instead of the muscle-ratings section when the
+    /// sharer has no ratings to display (free tier). Reveals nothing — just a
+    /// lock, a title, and a nudge to scan.
+    private static func drawLockedRatingsPanel(_ cg: CGContext) {
+        let cardRect = CGRect(x: 130, y: 1370, width: size.width - 260, height: 310)
+        let card = UIBezierPath(roundedRect: cardRect, cornerRadius: 28)
+        surface.setFill()
+        card.fill()
+        accent.withAlphaComponent(0.35).setStroke()
+        card.lineWidth = 3
+        card.stroke()
+
+        // Lock glyph: shackle over a rounded body.
+        let cx = cardRect.midX
+        let shackle = UIBezierPath(
+            arcCenter: CGPoint(x: cx, y: 1470),
+            radius: 22,
+            startAngle: .pi,
+            endAngle: .pi * 2,
+            clockwise: true
+        )
+        shackle.lineWidth = 8
+        accentDeep.setStroke()
+        shackle.stroke()
+        let body = UIBezierPath(
+            roundedRect: CGRect(x: cx - 28, y: 1466, width: 56, height: 46),
+            cornerRadius: 9
+        )
+        accentDeep.setFill()
+        body.fill()
+
+        drawText(
+            "MUSCLE RATINGS LOCKED",
+            font: heavyFont(42),
+            color: ink,
+            topY: 1544,
+            kern: 2
+        )
+        drawText(
+            "Scan your physique to compare",
+            font: semiboldFont(28),
+            color: secondary,
+            topY: 1604
+        )
     }
 
     private static func drawFooter(_ cg: CGContext) {
