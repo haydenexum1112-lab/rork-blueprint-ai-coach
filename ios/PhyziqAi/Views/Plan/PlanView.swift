@@ -31,7 +31,7 @@ struct PlanView: View {
                 exercise: selection.exercise,
                 swapKey: selection.swapKey,
                 weekNumber: appState.currentWeek,
-                dayIndex: selectedDayIndex
+                dayIndex: selectedTrainingDayIndex ?? 0
             )
             .presentationDetents([.medium, .large])
             .presentationContentInteraction(.scrolls)
@@ -286,8 +286,8 @@ struct PlanView: View {
         return ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(0..<totalSlots, id: \.self) { index in
-                    if index < trainingDayCount {
-                        let locked = !(plan?.isDayFree(index) ?? true) && !appState.hasWorkoutsAccess
+                    if let trainingDay = WorkoutWeekLayout.trainingDayIndex(forSlot: index, trainingDayCount: trainingDayCount) {
+                        let locked = !(plan?.isDayFree(trainingDay) ?? true) && !appState.hasWorkoutsAccess
                         Button {
                             Haptics.impact(.light)
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
@@ -299,7 +299,7 @@ struct PlanView: View {
                                     Image(systemName: "lock.fill")
                                         .font(.system(size: 10, weight: .bold))
                                 }
-                                Text("Day \(index + 1)")
+                                Text("Day \(trainingDay + 1)")
                                     .font(.system(size: 14, weight: .bold))
                             }
                             .foregroundStyle(selectedDayIndex == index ? Color.black : Theme.textPrimary)
@@ -345,9 +345,17 @@ struct PlanView: View {
         .scrollIndicators(.hidden)
     }
 
-    /// Total slots = training days + rest days (so a 4-day plan shows 7 slots).
+    /// Total slots = a full 7-day training week (workouts + rest days laid out
+    /// by `WorkoutWeekLayout`).
     private func totalDaySlots(trainingDays: [WorkoutDay]) -> Int {
         max(trainingDays.count, 7)
+    }
+
+    /// The training-day index behind the currently selected week slot, or nil
+    /// when a rest day is selected.
+    private var selectedTrainingDayIndex: Int? {
+        guard let count = appState.latestAnalysis?.plan.days.count else { return nil }
+        return WorkoutWeekLayout.trainingDayIndex(forSlot: selectedDayIndex, trainingDayCount: count)
     }
 
     // MARK: - Selected day section
@@ -355,9 +363,10 @@ struct PlanView: View {
     @ViewBuilder
     private var selectedDaySection: some View {
         if let plan = appState.latestAnalysis,
-           let day = currentWeekPlanDay(at: selectedDayIndex) {
-            let locked = !plan.plan.isDayFree(selectedDayIndex) && !appState.hasWorkoutsAccess
-            dayCard(day: day, dayIndex: selectedDayIndex, scanId: appState.latestScan?.id ?? UUID(), isLocked: locked)
+           let trainingDay = selectedTrainingDayIndex,
+           let day = currentWeekPlanDay(at: trainingDay) {
+            let locked = !plan.plan.isDayFree(trainingDay) && !appState.hasWorkoutsAccess
+            dayCard(day: day, dayIndex: trainingDay, scanId: appState.latestScan?.id ?? UUID(), isLocked: locked)
         } else {
             restDayCard
         }
