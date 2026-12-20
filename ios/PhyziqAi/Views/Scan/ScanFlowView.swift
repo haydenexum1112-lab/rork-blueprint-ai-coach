@@ -66,8 +66,8 @@ struct ScanFlowView: View {
                     withAnimation { stage = .results(scan) }
                 }
             case .results(let scan):
-                ResultsView(scan: scan, isPostScan: true) {
-                    finishFlow()
+                ResultsView(scan: scan, isPostScan: true) { sawPaywallOnResults in
+                    finishFlow(paywallAlreadyShownOnResults: sawPaywallOnResults)
                 }
             case .failed(let message):
                 ScanErrorView(
@@ -88,8 +88,12 @@ struct ScanFlowView: View {
         return false
     }
 
-    private func finishFlow() {
-        let shouldShowPaywall = !appState.subscription.isActive && !appState.meta.hasSeenPaywall
+    private func finishFlow(paywallAlreadyShownOnResults: Bool = false) {
+        // If the user already opened the paywall from the results screen, don't
+        // show it again automatically after the flow closes.
+        let shouldShowPaywall = !paywallAlreadyShownOnResults
+            && !appState.subscription.isActive
+            && !appState.meta.hasSeenPaywall
         dismiss()
         if shouldShowPaywall {
             appState.markPaywallSeen()

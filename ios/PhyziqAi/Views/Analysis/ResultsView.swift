@@ -4,13 +4,23 @@ import SwiftUI
 struct ResultsView: View {
     let scan: Scan
     var isPostScan: Bool = false
-    var onContinue: (() -> Void)? = nil
+    /// Called when the user taps "See my training plan". The Bool reports whether
+    /// the paywall was already opened from this screen, so the flow can skip the
+    /// automatic post-scan paywall in that case.
+    var onContinue: ((Bool) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppState.self) private var appState
+    @Environment(StoreManager.self) private var store
     @State private var scoreAnimation: Double = 0
     @State private var challengeMode = false
     @State private var showShareDialog = false
     @State private var shareCard: ShareCard? = nil
+    @State private var showPaywallOnResults = false
+    @State private var paywallShownOnThisScreen = false
+
+    /// Users without an active subscription or trial see the free tier of results.
+    private var isLocked: Bool { !appState.subscription.isActive }
 
     struct ShareCard: Identifiable {
         let id = UUID()
@@ -27,13 +37,31 @@ struct ResultsView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         if let score = analysis.physiqueScore {
                             scoreHeroSection(analysis, score: score)
-                            regionBreakdownSection(score)
+                            gatedSection(isLocked: isLocked, header: {
+                                SectionHeader(title: "By region", icon: "chart.bar.fill", tint: Theme.accent)
+                                    .accessibilityHeading(.h2)
+                            }) {
+                                regionBars(score)
+                            }
                             shareSection(score)
                         }
                         summarySection(analysis)
                         strengthsSection(analysis)
-                        focusSection(analysis)
-                        gapSection(analysis)
+                        gatedSection(isLocked: isLocked, header: {
+                            SectionHeader(title: "Where to focus next", icon: "scope", tint: Theme.warning)
+                                .accessibilityHeading(.h2)
+                        }) {
+                            focusRows(analysis)
+                        }
+                        gatedSection(isLocked: isLocked, header: {
+                            SectionHeader(title: "Gap to your goal", icon: "figure.walk.motion", tint: Theme.accent)
+                                .accessibilityHeading(.h2)
+                        }) {
+                            gapRows(analysis)
+                        }
+                        if isLocked {
+                            unlockResultsButton
+                        }
                         DisclaimerFooter()
                     }
                     .padding(.horizontal, 20)
@@ -50,7 +78,7 @@ struct ResultsView: View {
             if isPostScan {
                 Button("See my training plan") {
                     Haptics.success()
-                    onContinue?()
+                    onContinue?(paywallShownOnThisScreen)
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .padding(.horizontal, 20)
@@ -88,6 +116,11 @@ struct ResultsView: View {
         }
         .sheet(item: $shareCard) { card in
             ActivityShareSheet(items: [card.image, card.text])
+        }
+        .fullScreenCover(isPresented: $showPaywallOnResults) {
+            PaywallView()
+                .environment(appState)
+                .environment(store)
         }
         .onAppear {
             if scan.analysis?.physiqueScore != nil {
@@ -157,15 +190,10 @@ struct ResultsView: View {
 
     // MARK: - Region breakdown
 
-    private func regionBreakdownSection(_ score: PhysiqueScore) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(title: "By region", icon: "chart.bar.fill", tint: Theme.accent)
-                .accessibilityHeading(.h2)
-
-            VStack(spacing: 12) {
-                ForEach(sortedRegions(score.byRegion), id: \.key) { entry in
-                    regionBar(name: entry.key.capitalized, value: entry.value.value)
-                }
+    private func regionBars(_ score: PhysiqueScore) -> some View {
+        VStack(spacing: 12) {
+            ForEach(sortedRegions(score.byRegion), id: \.key) { entry in
+                regionBar(name: entry.key.capitalized, value: entry.value.value)
             }
         }
     }
@@ -263,9 +291,15 @@ struct ResultsView: View {
               let score = analysis.physiqueScore else { return }
 
         // Top 3 muscle ratings by score for the card's bars.
-        let regions = score.byRegion
-            .map { (name: $0.key, value: $0.value.value) }
-            .sorted { $0.value > $1.value }
+        // Locked users' cards omit the bars entirely — region detail is premium content.
+        let regions: [(name: String, value: Int)]
+        if isLocked {
+            regions = []
+        } else {
+            regions = score.byRegion
+                .map { (name: $0.key, value: $0.value.value) }
+                .sorted { $0.value > $1.value }
+        }
 
         let image = ScorecardRenderer.render(
             ScorecardRenderer.Content(
@@ -358,12 +392,8 @@ struct ResultsView: View {
 
     // MARK: - Focus areas
 
-    private func focusSection(_ analysis: AnalysisResult) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(title: "Where to focus next", icon: "scope", tint: Theme.warning)
-                .accessibilityHeading(.h2)
-
-            VStack(spacing: 10) {
+    private func focusRows(_ analysis: AnalysisResult) -> some View {
+        VStack(spacing: 10) {
                 ForEach(analysis.assessment.focusAreas, id: \.self) { area in
                     HStack(alignment: .top, spacing: 12) {
                         Text(area.region.uppercased())
@@ -391,17 +421,12 @@ struct ResultsView: View {
                     )
                 }
             }
-        }
     }
 
     // MARK: - Gap to goal
 
-    private func gapSection(_ analysis: AnalysisResult) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionHeader(title: "Gap to your goal", icon: "figure.walk.motion", tint: Theme.accent)
-                .accessibilityHeading(.h2)
-
-            VStack(spacing: 10) {
+    private func gapRows(_ analysis: AnalysisResult) -> some View {
+        VStack(spacing: 10) {
                 ForEach(Array(analysis.gapToGoal.sorted { $0.priority.value < $1.priority.value }.enumerated()), id: \.offset) { index, gap in
                     HStack(alignment: .top, spacing: 14) {
                         ZStack {
@@ -432,8 +457,85 @@ struct ResultsView: View {
                     .accessibilityLabel("Priority \(index + 1): \(gap.region). \(gap.rationale)")
                 }
             }
+    }
+
+// MARK: - Free-tier gating
+
+/// Renders a section whose title stays visible while the content is blurred
+/// behind a lock overlay for users without an active subscription or trial.
+/// Tapping the locked area opens the paywall on top of the results.
+@ViewBuilder
+private func gatedSection<Header: View, Content: View>(
+    isLocked: Bool,
+    @ViewBuilder header: () -> Header,
+    @ViewBuilder content: () -> Content
+) -> some View {
+    let headerView = header()
+    if isLocked {
+        VStack(alignment: .leading, spacing: 14) {
+            headerView
+            content()
+                .blur(radius: 14)
+                .opacity(0.4)
+                .overlay {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(Theme.bg.opacity(0.3))
+                        VStack(spacing: 10) {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 16, weight: .bold))
+                                .foregroundStyle(Theme.textPrimary)
+                                .frame(width: 40, height: 40)
+                                .background(Circle().fill(Theme.surface))
+                            Text("Unlock my full results")
+                                .font(.system(size: 13, weight: .black))
+                                .tracking(0.5)
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 9)
+                                .background(Capsule().fill(Theme.accent))
+                        }
+                        .allowsHitTesting(false)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { openPaywall() }
+                .accessibilityElement(children: .ignore)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("Unlock my full results")
+        }
+    } else {
+        VStack(alignment: .leading, spacing: 14) {
+            headerView
+            content()
         }
     }
+}
+
+private var unlockResultsButton: some View {
+    Button {
+        openPaywall()
+    } label: {
+        Label("Unlock my full results", systemImage: "lock.open")
+            .font(.system(size: 16, weight: .heavy))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 15)
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(Theme.accent)
+            )
+    }
+}
+
+/// Opens the existing paywall over the results screen, every time it's tapped.
+/// Subscription state is observable, so a successful purchase, trial start or
+/// code redemption unlocks the results immediately without a new scan.
+private func openPaywall() {
+    Haptics.impact(.light)
+    paywallShownOnThisScreen = true
+    showPaywallOnResults = true
+}
 }
 
 struct SectionHeader: View {
