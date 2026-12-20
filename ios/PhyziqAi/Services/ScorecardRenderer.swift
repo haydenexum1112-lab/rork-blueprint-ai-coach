@@ -205,7 +205,7 @@ enum ScorecardRenderer {
 
         let barX: CGFloat = 130
         let barWidth = size.width - barX * 2
-        var y: CGFloat = 1420
+        var y: CGFloat = 1408
 
         for region in regions.prefix(3) {
             let displayName = region.name.capitalized
@@ -246,13 +246,13 @@ enum ScorecardRenderer {
                 fill.fill()
             }
 
-            y += 130
+            y += 118
         }
     }
 
-    /// Locked-teaser panel shown instead of the muscle-ratings section when the
+    /// Teaser panel shown instead of the muscle-ratings section when the
     /// sharer has no ratings to display (free tier). Reveals nothing — just a
-    /// lock, a title, and a nudge to scan.
+    /// heading and a nudge to scan.
     private static func drawLockedRatingsPanel(_ cg: CGContext) {
         let cardRect = CGRect(x: 130, y: 1370, width: size.width - 260, height: 310)
         let card = UIBezierPath(roundedRect: cardRect, cornerRadius: 28)
@@ -262,37 +262,18 @@ enum ScorecardRenderer {
         card.lineWidth = 3
         card.stroke()
 
-        // Lock glyph: shackle over a rounded body.
-        let cx = cardRect.midX
-        let shackle = UIBezierPath(
-            arcCenter: CGPoint(x: cx, y: 1470),
-            radius: 22,
-            startAngle: .pi,
-            endAngle: .pi * 2,
-            clockwise: true
-        )
-        shackle.lineWidth = 8
-        accentDeep.setStroke()
-        shackle.stroke()
-        let body = UIBezierPath(
-            roundedRect: CGRect(x: cx - 28, y: 1466, width: 56, height: 46),
-            cornerRadius: 9
-        )
-        accentDeep.setFill()
-        body.fill()
-
         drawText(
-            "MUSCLE RATINGS LOCKED",
-            font: heavyFont(42),
+            "WHAT'S YOUR SCORE?",
+            font: roundedFont(54, .heavy),
             color: ink,
-            topY: 1544,
+            topY: 1490,
             kern: 2
         )
         drawText(
-            "Scan your physique to compare",
-            font: semiboldFont(28),
+            "Scan yours and compare with me",
+            font: semiboldFont(32),
             color: secondary,
-            topY: 1604
+            topY: 1570
         )
     }
 
